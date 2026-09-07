@@ -1,0 +1,63 @@
+.learning-path {
+  --lp-accent: var(--text-accent);
+  padding: 24px 20px 40px;
+  line-height: 1.55;
+  color: var(--text-normal);
+  overflow-wrap: anywhere;
+}
+.learning-path .lp-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 20px; }
+.learning-path .lp-eyebrow { font-size: 10px; font-weight: 700; letter-spacing: .16em; color: var(--text-muted); }
+.learning-path .lp-tools { display: flex; gap: 5px; }
+.learning-path .lp-tools button { font-size: 11px; padding: 4px 7px; height: auto; box-shadow: none; }
+.learning-path .lp-note-link { padding: 0; height: auto; border: 0; background: none; box-shadow: none; font-size: 12px; color: var(--lp-accent); text-align: left; white-space: normal; }
+.learning-path .lp-title { font-family: var(--font-text); font-size: 27px; line-height: 1.18; font-weight: 600; letter-spacing: -.035em; margin: 10px 0 24px; }
+.learning-path .lp-steps { list-style: none; padding: 0; margin: 0 0 24px; display: flex; border-bottom: 1px solid var(--background-modifier-border); gap: 0; }
+.learning-path .lp-steps li { flex: 1; font-size: 11px; color: var(--text-faint); padding: 0 0 10px; text-align: center; }
+.learning-path .lp-steps .is-current { color: var(--lp-accent); border-bottom: 2px solid var(--lp-accent); }
+.learning-path .lp-intro { font-size: 16px; }
+.learning-path .lp-muted, .learning-path .lp-saved { font-size: 12px; color: var(--text-muted); }
+.learning-path .lp-saved { margin-top: 28px; border-top: 1px solid var(--background-modifier-border); padding-top: 16px; }
+.learning-path .lp-callout { margin: 24px 0; padding: 16px 18px; background: var(--background-primary-alt); border-left: 2px solid var(--lp-accent); border-radius: 0 6px 6px 0; }
+.learning-path .lp-callout p { margin: 6px 0 0; font-size: 13px; color: var(--text-muted); }
+.learning-path .lp-callout h3 { margin-top: 0; }
+.learning-path button.lp-primary { width: 100%; height: auto; padding: 12px 14px; margin-top: 10px; white-space: normal; text-align: left; font-weight: 600; }
+.learning-path .lp-progress { display: flex; flex-direction: column; gap: 7px; margin-bottom: 18px; }
+.learning-path .lp-progress progress { width: 100%; height: 5px; accent-color: var(--lp-accent); }
+.learning-path .lp-progress span { font-size: 11px; color: var(--text-muted); }
+.learning-path .lp-path { border-bottom: 1px solid var(--background-modifier-border); padding-bottom: 16px; margin-bottom: 24px; font-size: 12px; }
+.learning-path summary { cursor: pointer; font-weight: 600; }
+.learning-path .lp-path ol { padding-left: 20px; margin-bottom: 0; }
+.learning-path .lp-path li { padding: 10px 0; }
+.learning-path .lp-path li p { margin: 3px 0; color: var(--text-muted); }
+.learning-path .lp-node-status { display: block; font-size: 10px; color: var(--text-muted); }
+.learning-path .is-done > strong { color: var(--text-success); }
+.learning-path .lp-prose { font-size: 14px; }
+.learning-path .lp-prose > :first-child { margin-top: 0; }
+.learning-path .lp-prose > :last-child { margin-bottom: 0; }
+.learning-path .lp-prose h3 { font-size: 20px; line-height: 1.3; margin-top: 0; }
+.learning-path .lp-prose pre { overflow-x: auto; font-size: 12px; }
+.learning-path .lp-prose img { max-width: 100%; }
+.learning-path .lp-prose .mermaid { overflow-x: auto; }
+.learning-path .lp-quiz { margin-top: 28px; }
+.learning-path fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.learning-path legend { font-size: 11px; font-weight: 600; color: var(--lp-accent); margin-bottom: 14px; }
+.learning-path .lp-option { display: flex; align-items: flex-start; gap: 10px; border: 1px solid var(--background-modifier-border); border-radius: 6px; padding: 13px; margin-top: 9px; cursor: pointer; transition: border-color 120ms, background 120ms; }
+.learning-path .lp-option:hover { border-color: var(--lp-accent); background: var(--background-primary-alt); }
+.learning-path .lp-option:has(input:checked) { border-color: var(--lp-accent); background: var(--background-modifier-hover); }
+.learning-path .lp-option:focus-within { outline: 2px solid var(--lp-accent); outline-offset: 2px; }
+.learning-path .lp-option input { flex-shrink: 0; margin: 4px 0 0; accent-color: var(--lp-accent); }
+.learning-path .lp-option > div { min-width: 0; }
+.learning-path .lp-option .lp-prose { font-size: 13px; }
+.learning-path .lp-unsure { width: 100%; margin-top: 8px; box-shadow: none; color: var(--text-muted); }
+.learning-path .lp-feedback { margin: 24px 0; padding: 16px; border: 1px solid var(--background-modifier-border); border-left: 3px solid var(--text-warning); border-radius: 4px; }
+.learning-path .lp-feedback.is-correct { border-left-color: var(--text-success); }
+.learning-path .lp-feedback > strong { display: block; margin-bottom: 9px; }
+.learning-path .lp-feedback .lp-prose + .lp-prose { margin-top: 12px; }
+.learning-path .lp-question-box { margin-top: 28px; }
+.learning-path .lp-question-box label { font-size: 12px; display: block; margin-bottom: 8px; }
+.learning-path textarea { width: 100%; resize: vertical; min-height: 80px; font-family: inherit; }
+.learning-path .lp-question-box button { margin-top: 8px; }
+.learning-path .lp-error { color: var(--text-error); padding: 14px; background: var(--background-primary-alt); border-left: 2px solid var(--text-error); font-size: 13px; }
+.learning-path .lp-working { margin: 28px 0; border-left: 2px solid var(--lp-accent); padding-left: 16px; }
+.learning-path .lp-working > p:first-child { font-weight: 600; }
+@media (prefers-reduced-motion: reduce) { .learning-path * { transition: none !important; } }

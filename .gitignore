@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.test/
+.qa/
+.DS_Store
+.env
+.env.*
+!.env.example
+.obsidian/

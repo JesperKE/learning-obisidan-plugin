@@ -1,0 +1,20 @@
+{
+  "name": "obsidian-learning-path",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A prerequisite-guided tutor whose memory lives in your Markdown note.",
+  "scripts": {
+    "build": "tsc --noEmit && node build.mjs",
+    "test": "node build.mjs test && node --test .test/*.test.cjs",
+    "check": "npm test && npm run build"
+  },
+  "dependencies": {
+    "zod": "^4.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.0",
+    "esbuild": "^0.25.0",
+    "obsidian": "1.13.1",
+    "typescript": "^5.9.0"
+  }
+}
