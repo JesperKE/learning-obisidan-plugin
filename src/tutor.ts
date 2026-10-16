@@ -1,10 +1,11 @@
 import { z } from 'zod';
-import { assessmentSchema, planSchema, lessonSchema, explanationSchema, sourceSchema,
+import { assessmentSchema, planSchema, advancedPlanSchema, directionsSchema, lessonSchema, explanationSchema, sourceSchema,
   noteContext, nextNode, mastered, type State, type Source, type Question } from './core';
 
 export const DEFAULT_MODEL = 'gpt-5-mini';
-export type Action = 'assessment' | 'plan' | 'lesson' | 'explanation';
-export const schemas = { assessment: assessmentSchema, plan: planSchema, lesson: lessonSchema, explanation: explanationSchema };
+export type Action = 'assessment' | 'plan' | 'lesson' | 'explanation' | 'directions' | 'advance';
+export const schemas = { assessment: assessmentSchema, plan: planSchema, lesson: lessonSchema,
+  explanation: explanationSchema, directions: directionsSchema, advance: advancedPlanSchema };
 
 const INSTRUCTIONS = `You are a careful personal tutor in Obsidian. The learner wants practical problems first,
 connected understanding, and recall of central facts (including syntax and API names in programming).
@@ -47,14 +48,34 @@ example, then ask fresh questions for BOTH kinds. Do not merely repeat the prior
   explanation: `Answer the learner's question in the context of the current lesson. Use a different practical
 example or smaller reasoning steps where useful. Do not change the learning path or mark anything mastered.
 Stay focused (roughly 100–300 words).`,
+  directions: `The learner has completed every concept in their current path and wants to go deeper.
+Use the completed concepts, practical examples, and assessment history to identify meaningful advanced
+directions. Return 2–4 distinct branches when there are real choices of goal or application; do not silently
+choose a branch for the learner. Return exactly one branch only when there is a single natural continuation.
+Explain what each direction enables and how it builds on what the learner just learned. Give each branch
+a unique lowercase slug id, short title, and useful description. These are preferences with no right answer.
+Suggest directions only; do not generate lessons or a new graph yet.`,
+  advance: `Build a more advanced path in the learner's selected direction. The selection is a preference:
+follow it, and do not switch branches or combine unchosen branches. Use their completed concepts and
+assessment history as established foundations. Return ONLY 3–6 NEW concepts (at most 12), with a summary,
+unique lowercase slug ids, titles, learning goals, and prerequisite ids. Do not repeat or modify existing
+nodes or mark new concepts mastered. Prerequisites may refer to completed nodes in the current plan or
+earlier new nodes. Every new node must depend directly or transitively on the completed path. List new
+nodes in prerequisite order. Include any new foundations needed for the advanced material so basics are
+checked before progressing; do not repeat the initial assessment or already checked basics.`,
 };
 
 export function requestBody(action: Action, state: State, note: string, model: string, webSearch: boolean, question = '') {
+  if ((action === 'directions' || action === 'advance') && state.stage !== 'complete') {
+    throw new Error('Complete the current learning path before going deeper.');
+  }
+  const selectedDirection = state.continuation?.branches.find(b => b.id === state.continuation?.selectedId);
+  if (action === 'advance' && !selectedDirection) throw new Error('Choose a learning direction before building the advanced path.');
   const context = noteContext(note);
   // ponytail: send the whole learning record; stop explicitly at 240k characters instead of silently losing early context.
   const input = JSON.stringify({ task: TASKS[action], topic: state.topic, stage: state.stage,
     plan: state.plan, checkedConcepts: [...mastered(state)], nextNode: nextNode(state),
-    history: state.turns, note: context, learnerQuestion: question });
+    history: state.turns, note: context, learnerQuestion: question, selectedDirection });
   if (input.length > 240000) throw new Error('This learning note is too large for a single request. Start a follow-on topic note; this record remains intact.');
   return {
     model: model.trim() || DEFAULT_MODEL, store: false, instructions: INSTRUCTIONS, input,

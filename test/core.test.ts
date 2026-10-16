@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { addTurn, answerQuestion, answerMarkdown, makeState, mastered, nextNode, pendingTurn,
-  readState, renderMap, setPlan, startLearning, turnMarkdown, validatePlan,
+  readState, renderMap, setPlan, setDirections, chooseDirection, extendPlan, startLearning, turnMarkdown, validatePlan,
   validateState, writeNote, type Question, type State, type Turn } from '../src/core';
 import { parseResponse, requestBody, shuffleQuestions } from '../src/tutor';
 
@@ -27,6 +27,26 @@ function assessed() {
 function lesson(state: State, id: string, nodeId: string) {
   return addTurn(state, turn(id, 'lesson', nodeId, [q(`${id} concept`), q(`${id} recall`, 'recall')]));
 }
+
+function completed() {
+  let state = startLearning(setPlan(assessed(), plan));
+  for (const node of plan.nodes) {
+    const id = `passed-${node.id}`;
+    state = lesson(state, id, node.id);
+    state = answerQuestion(state, id, 1);
+    state = answerQuestion(state, id, 1);
+  }
+  return state;
+}
+
+const directions = { summary: 'Build on object shapes and Partial in a direction you want to use.', branches: [
+  { id: 'type-design', title: 'Advanced type design', description: 'Derive reusable mapped and conditional types.' },
+  { id: 'api-design', title: 'API contracts', description: 'Apply utility types to typed request and response contracts.' },
+] };
+const advanced = { summary: 'Build reusable type transformations from the utility types you have checked.', nodes: [
+  { id: 'mapped', title: 'Mapped types', goal: 'Transform each property of a type.', prerequisites: ['partial'] },
+  { id: 'conditional', title: 'Conditional types', goal: 'Choose a type transformation based on a condition.', prerequisites: ['mapped'] },
+] };
 
 test('a complete learning journey survives every save, retry, and restart', () => {
   let note = '---\ntags: [learning]\n---\n# TypeScript utility types\n\nMy own note.\n';
@@ -170,4 +190,95 @@ test('randomising options preserves grading and lesson retries require new quest
   const repeat = turn('repeat', 'lesson', 'objects', state.turns.at(-1)!.questions);
   assert.throws(() => addTurn(state, repeat), /repeated/);
   assert.throws(() => addTurn(state, turn('bad-lesson', 'lesson', 'objects', [q('same'), q('same', 'recall')])), /repeated/);
+});
+
+test('advanced paths wait for a branch choice and preserve completed knowledge on resume', () => {
+  const base = completed();
+  const note = writeNote('My handwritten notes.', null, base, '### Completed foundation\n\nOriginal lessons.');
+  const proposed = setDirections(base, directions, []);
+  assert.equal(proposed.stage, 'complete');
+  assert.equal(proposed.continuation?.selectedId, null, 'multiple branches must not be selected automatically');
+  assert.throws(() => requestBody('advance', proposed, note, 'model', false), /Choose a learning direction/);
+  assert.throws(() => extendPlan(proposed, advanced), /choose a direction/);
+  const waiting = writeNote(note, base, proposed, '### Advanced learning directions');
+  const resumed = readState(waiting)!;
+  assert.deepEqual(resumed.continuation?.branches, directions.branches);
+  assert.deepEqual(resumed.turns, base.turns);
+  assert.throws(() => chooseDirection(resumed, 'invented'), /Choose one/);
+  const chosen = chooseDirection(resumed, 'type-design');
+  const chosenNote = writeNote(waiting, resumed, chosen, '### Chosen learning direction\n\nAdvanced type design');
+  const ready = extendPlan(readState(chosenNote)!, advanced);
+  assert.equal(ready.stage, 'plan');
+  assert.equal(ready.continuation, null);
+  assert.deepEqual(ready.plan?.nodes.slice(0, 2), base.plan?.nodes);
+  assert.deepEqual(ready.turns, base.turns, 'old lessons, answers, and feedback are retained');
+  assert.deepEqual([...mastered(ready)], ['objects', 'partial']);
+  assert.equal(nextNode(ready)?.id, 'mapped');
+  const extendedNote = writeNote(chosenNote, chosen, ready, '### Advanced path: Advanced type design');
+  assert.match(extendedNote, /My handwritten notes/);
+  assert.match(extendedNote, /Original lessons/);
+  assert.match(extendedNote, /Chosen learning direction/);
+  let learning = startLearning(readState(extendedNote)!);
+  assert.throws(() => lesson(learning, 'too-advanced', 'conditional'), /prerequisites/);
+  for (const node of advanced.nodes) {
+    learning = lesson(learning, `advanced-${node.id}`, node.id);
+    learning = answerQuestion(learning, `advanced-${node.id}`, 1);
+    learning = answerQuestion(learning, `advanced-${node.id}`, 1);
+  }
+  assert.equal(learning.stage, 'complete');
+  assert.equal(mastered(learning).size, 4);
+  assert.equal(setDirections(learning, directions, []).continuation?.selectedId, null, 'the completed advanced path can also be extended');
+});
+
+test('a single direction can proceed directly and cumulative graphs can exceed twelve concepts', () => {
+  const base = completed();
+  const chosen = setDirections(base, { ...directions, branches: [directions.branches[0]] }, []);
+  assert.equal(chosen.continuation?.selectedId, 'type-design');
+  const body = requestBody('advance', chosen, 'My examples.', 'model', false);
+  const input = JSON.parse(body.input);
+  assert.deepEqual(input.selectedDirection, directions.branches[0]);
+  assert.deepEqual(input.checkedConcepts, ['objects', 'partial']);
+  assert.deepEqual(input.history, base.turns);
+  assert.deepEqual(input.plan, base.plan);
+  const nodes = Array.from({ length: 12 }, (_, i) => ({ id: `advanced-${i}`, title: `Advanced concept ${i + 1}`,
+    goal: 'Build on the preceding checked concept.', prerequisites: [i === 0 ? 'partial' : `advanced-${i - 1}`] }));
+  const extended = extendPlan(chosen, { summary: 'A deeper path.', nodes });
+  assert.equal(extended.plan?.nodes.length, 14);
+  assert.equal(mastered(extended).size, 2);
+  assert.deepEqual(readState(writeNote('', null, extended, '')), extended);
+  assert.throws(() => extendPlan(chosen, { summary: 'Too much at once.', nodes: [...nodes, { ...nodes[0], id: 'extra' }] }));
+});
+
+test('incomplete paths, invalid branches, and disconnected extensions cannot advance', () => {
+  const unfinished = startLearning(setPlan(assessed(), plan));
+  assert.throws(() => setDirections(unfinished, directions, []), /Complete/);
+  assert.throws(() => requestBody('directions', unfinished, '', 'model', false), /Complete/);
+  assert.throws(() => chooseDirection(unfinished, 'type-design'), /Choose one/);
+  const base = completed();
+  const original = structuredClone(base);
+  assert.throws(() => extendPlan(base, advanced), /choose a direction/);
+  assert.throws(() => setDirections(base, { ...directions, branches: [] }, []));
+  assert.throws(() => setDirections(base, { ...directions, branches: [directions.branches[0], directions.branches[0]] }, []));
+  const proposed = setDirections(base, directions, []);
+  assert.throws(() => setDirections(proposed, directions, []));
+  assert.throws(() => validateState({ ...proposed, continuation: { ...proposed.continuation, selectedId: 'missing' } }), /inconsistent/);
+  const chosen = chooseDirection(proposed, 'type-design');
+  for (const nodes of [
+    [{ ...advanced.nodes[0], id: 'partial' }],
+    [{ ...advanced.nodes[0], prerequisites: ['missing'] }],
+    [{ ...advanced.nodes[0], prerequisites: [] }],
+    [advanced.nodes[1], advanced.nodes[0]],
+  ]) assert.throws(() => extendPlan(chosen, { summary: 'Invalid advanced path.', nodes }));
+  assert.deepEqual(base, original, 'failed extension attempts do not alter completed work');
+});
+
+test('existing notes without continuation metadata remain readable', () => {
+  const base = completed();
+  const saved = writeNote('', null, base, '').replace(',"continuation":null', '');
+  const resumed = readState(saved)!;
+  assert.equal(resumed.continuation, null);
+  assert.deepEqual(resumed.plan, base.plan);
+  assert.deepEqual(resumed.turns, base.turns);
+  const proposed = setDirections(resumed, directions, []);
+  assert.deepEqual(readState(writeNote(saved, resumed, proposed, '')), proposed);
 });

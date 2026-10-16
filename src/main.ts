@@ -2,7 +2,7 @@ import { Component, ItemView, MarkdownRenderer, Modal, Notice, Plugin, PluginSet
   SecretComponent, Setting, TFile, WorkspaceLeaf, requestUrl, type ViewStateResult } from 'obsidian';
 import { z } from 'zod';
 import { addTurn, answerMarkdown, answerQuestion, makeState, mastered, nextNode, passed,
-  pendingTurn, readState, renderMap, setPlan, sourcesMarkdown, startLearning,
+  pendingTurn, readState, renderMap, setPlan, setDirections, chooseDirection, extendPlan, sourcesMarkdown, startLearning,
   turnMarkdown, validatePlan, writeNote, assessmentSchema, lessonSchema, explanationSchema,
   type State, type Turn } from './core';
 import { apiError, DEFAULT_MODEL, parseResponse, requestBody, shuffleQuestions, type Action } from './tutor';
@@ -231,7 +231,7 @@ export class TutorView extends ItemView {
       await this.markdown(root, renderMap(state));
       if (version !== this.renderNumber) return;
       root.createEl('p', { cls: 'lp-muted', text: 'Each step unlocks after a concept check and a recall check. Take as much time as you need.' });
-      this.button(root, 'Begin the first lesson', () => { void (async () => {
+      this.button(root, mastered(state).size ? 'Begin the advanced path' : 'Begin the first lesson', () => { void (async () => {
         await this.saveTransition(startLearning(state), '### Path started\n\nProceeding through the prerequisites, one concept at a time.');
         if (this.state?.stage === 'learning') await this.generate('lesson');
       })(); }, true);
@@ -284,6 +284,7 @@ export class TutorView extends ItemView {
       const complete = root.createDiv({ cls: 'lp-callout' });
       complete.createEl('h3', { text: 'You’ve worked through the path.' });
       complete.createEl('p', { text: 'Both checks are complete for every concept. Your note now holds the full learning record. Return to the examples later to practise recall.' });
+      this.renderContinuation(root, state);
       this.renderQuestionBox(root);
     } else {
       const node = nextNode(state);
@@ -293,6 +294,49 @@ export class TutorView extends ItemView {
       this.renderQuestionBox(root);
     }
     root.createEl('p', { cls: 'lp-saved', text: 'Saved in your note. You can stop here and resume whenever you like.' });
+  }
+
+  private renderContinuation(root: HTMLElement, state: State) {
+    const continuation = state.continuation;
+    if (!continuation) {
+      this.button(root, 'Build a more advanced path', () => { void this.generate('directions'); }, true);
+      return;
+    }
+    const multiple = continuation.branches.length > 1;
+    const form = root.createEl('form', { cls: 'lp-quiz' });
+    const group = form.createEl('fieldset');
+    group.createEl('legend', { text: multiple ? 'Which direction would you like to explore?' : 'Your next learning direction' });
+    group.createEl('p', { text: continuation.summary });
+    let selected = continuation.selectedId;
+    for (const branch of continuation.branches) {
+      const label = group.createEl('label', { cls: 'lp-option' });
+      const radio = label.createEl('input', { type: 'radio', attr: { name: 'learning-direction', value: branch.id } });
+      radio.checked = branch.id === selected;
+      const description = label.createDiv();
+      description.createEl('strong', { text: branch.title });
+      description.createEl('p', { cls: 'lp-muted', text: branch.description });
+      radio.addEventListener('change', () => { selected = branch.id; submit.disabled = false; });
+    }
+    const submit = form.createEl('button', { text: 'Build this advanced path', type: 'submit', cls: 'mod-cta lp-primary' });
+    submit.disabled = !selected;
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      if (selected) void this.continueInDirection(selected);
+    });
+    if (multiple) form.createEl('p', { cls: 'lp-muted', text: 'Choose the direction that interests you. There is no right or wrong answer.' });
+  }
+
+  private async continueInDirection(id: string) {
+    if (!this.state || this.busy) return;
+    const file = this.file;
+    try {
+      if (this.state.continuation?.selectedId !== id) {
+        const next = chooseDirection(this.state, id);
+        const branch = next.continuation!.branches.find(b => b.id === id)!;
+        await this.saveTransition(next, `### Chosen learning direction\n\n**${branch.title}**\n\n${branch.description}`);
+      }
+      if (this.file === file && this.state?.continuation?.selectedId === id) await this.generate('advance');
+    } catch (error) { this.error = this.message(error); await this.render(); }
   }
 
   private renderQuestionBox(root: HTMLElement) {
@@ -342,6 +386,7 @@ export class TutorView extends ItemView {
     this.error = '';
     await this.render();
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let continueAutomatically = false;
     try {
       const state = expected ?? makeState(file.basename);
       const body = requestBody(action, state, note, model, webSearch, question);
@@ -354,7 +399,21 @@ export class TutorView extends ItemView {
       if (response.status < 200 || response.status >= 300) throw new Error(apiError(response.status));
       const result = parseResponse(response.json, action, webSearch);
       let next: State, entry: string;
-      if (action === 'plan') {
+      if (action === 'directions') {
+        next = setDirections(state, result.data, result.sources);
+        const continuation = next.continuation!;
+        entry = `### Advanced learning directions\n\n${continuation.summary}\n\n` +
+          continuation.branches.map(b => `- **${b.title}** — ${b.description}`).join('\n') + sourcesMarkdown(result.sources);
+        if (continuation.branches.length > 1) entry += '\n\nChoose a direction in the tutor sidebar to build the advanced path.';
+        else {
+          entry += `\n\nContinuing with **${continuation.branches[0]!.title}**, the single suggested direction.`;
+          continueAutomatically = true;
+        }
+      } else if (action === 'advance') {
+        const branch = state.continuation!.branches.find(b => b.id === state.continuation!.selectedId)!;
+        next = extendPlan(state, result.data);
+        entry = `### Advanced path: ${branch.title}\n\n${next.plan!.summary}${sourcesMarkdown(result.sources)}`;
+      } else if (action === 'plan') {
         const plan = validatePlan(result.data);
         next = setPlan(state, plan);
         entry = `### Your starting point and route\n\n${plan.summary}${sourcesMarkdown(result.sources)}`;
@@ -381,5 +440,6 @@ export class TutorView extends ItemView {
       clearTimeout(timer);
       if (token === this.operation) { this.busy = false; await this.render(); }
     }
+    if (continueAutomatically && token === this.operation && this.file === file && !this.error) await this.generate('advance');
   }
 }

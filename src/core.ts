@@ -22,6 +22,15 @@ export const planSchema = z.object({
   summary: prose,
   nodes: z.array(nodeSchema).min(2).max(12),
 });
+const savedPlanSchema = planSchema.extend({ nodes: z.array(nodeSchema).min(2) });
+export const advancedPlanSchema = planSchema.extend({ nodes: z.array(nodeSchema).min(1).max(12) });
+export const directionsSchema = z.object({
+  summary: prose,
+  branches: z.array(z.object({
+    id: nodeSchema.shape.id, title: nodeSchema.shape.title, description: prose,
+  })).min(1).max(4),
+}).refine(value => new Set(value.branches.map(b => b.id)).size === value.branches.length,
+  'Learning directions must have distinct IDs.');
 export const lessonSchema = z.object({
   markdown: prose,
   questions: z.array(questionSchema).length(2),
@@ -43,7 +52,10 @@ export const stateSchema = z.object({
   version: z.literal(1), revision: z.number().int().nonnegative(),
   topic: z.string().trim().min(1).max(500),
   stage: z.enum(['assessment', 'plan', 'learning', 'complete']),
-  plan: planSchema.nullable(), turns: z.array(turnSchema),
+  plan: savedPlanSchema.nullable(), turns: z.array(turnSchema),
+  continuation: directionsSchema.safeExtend({
+    selectedId: z.string().nullable(), sources: z.array(sourceSchema),
+  }).nullable().default(null),
 });
 export type Question = z.infer<typeof questionSchema>;
 export type Plan = z.infer<typeof planSchema>;
@@ -53,7 +65,7 @@ export type Turn = State['turns'][number];
 export type Source = z.infer<typeof sourceSchema>;
 
 export function validatePlan(value: unknown): Plan {
-  const plan = planSchema.parse(value);
+  const plan = savedPlanSchema.parse(value);
   const seen = new Set<string>();
   for (const node of plan.nodes) {
     if (seen.has(node.id) || node.prerequisites.some(id => !seen.has(id)) ||
@@ -133,7 +145,38 @@ export function setPlan(state: State, plan: Plan): State {
   if (state.stage !== 'assessment' || !state.turns.length || pendingTurn(state)) {
     throw new Error('Complete your starting assessment first.');
   }
-  return validateState({ ...state, plan: validatePlan(plan), stage: 'plan', revision: state.revision + 1 });
+  return validateState({ ...state, plan: validatePlan(planSchema.parse(plan)), stage: 'plan', revision: state.revision + 1 });
+}
+
+export function setDirections(state: State, value: unknown, sources: Source[]): State {
+  if (state.stage !== 'complete' || state.continuation) throw new Error('Complete the current path before exploring another direction.');
+  const directions = directionsSchema.parse(value);
+  return validateState({ ...state, revision: state.revision + 1, continuation: { ...directions, sources,
+    selectedId: directions.branches.length === 1 ? directions.branches[0]!.id : null } });
+}
+
+export function chooseDirection(state: State, id: string): State {
+  if (state.stage !== 'complete' || !state.continuation?.branches.some(b => b.id === id)) {
+    throw new Error('Choose one of the suggested learning directions first.');
+  }
+  return validateState({ ...state, revision: state.revision + 1,
+    continuation: { ...state.continuation, selectedId: id } });
+}
+
+export function extendPlan(state: State, value: unknown): State {
+  if (state.stage !== 'complete' || !state.plan || !state.continuation?.selectedId) {
+    throw new Error('Complete the current path and choose a direction before building an advanced path.');
+  }
+  const addition = advancedPlanSchema.parse(value);
+  const plan = validatePlan({ summary: addition.summary, nodes: [...state.plan.nodes, ...addition.nodes] });
+  const connected = new Set(mastered(state));
+  for (const node of addition.nodes) {
+    if (!node.prerequisites.some(id => connected.has(id))) {
+      throw new Error('Advanced concepts must build on the completed path. Try again.');
+    }
+    connected.add(node.id);
+  }
+  return validateState({ ...state, plan, stage: 'plan', continuation: null, revision: state.revision + 1 });
 }
 
 export function startLearning(state: State): State {
@@ -166,6 +209,10 @@ export function validateState(value: unknown): State {
   if (state.plan && (!state.turns.length || state.turns[0]?.type !== 'assessment' ||
     state.turns[0].answers.length !== state.turns[0].questions.length)) throw new Error('The starting assessment is incomplete.');
   if (state.stage === 'complete' && mastered(state).size !== state.plan?.nodes.length) throw new Error('The path is not yet complete.');
+  if (state.continuation && (state.stage !== 'complete' ||
+    (state.continuation.selectedId !== null && !state.continuation.branches.some(b => b.id === state.continuation!.selectedId)))) {
+    throw new Error('The saved learning direction is inconsistent.');
+  }
   return state;
 }
 

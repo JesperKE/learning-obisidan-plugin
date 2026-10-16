@@ -24,6 +24,9 @@ Only the selected note is sent to the OpenAI API. Linked notes and the rest of y
 - Read, answer both checks, and continue when ready. There is no session timer.
 - After the checks, use **Ask the tutor** for another example or clarification.
 - Close the sidebar or Obsidian whenever you like. Reopen the same note and command to resume at the saved question, with the same answer order.
+- After completing a path, choose **Build a more advanced path** to continue from the concepts you just checked. When there are multiple useful directions, the tutor asks you to choose before building the next path. A single natural direction proceeds directly. Suggestions and your choice are saved in the note, including while you pause at the choice.
+
+The advanced path extends the existing graph in the same note. Completed concepts, lessons, and assessments remain as its foundation. New concepts unlock through the same prerequisite and quiz checks. You can continue again after completing an advanced path.
 
 The sidebar stays attached to its chosen note. Opening another note does not redirect an in-progress lesson; run the command again to switch learning notes. Finish or cancel an active request before switching.
 
@@ -42,7 +45,7 @@ npm run check
 
 This runs the native Node test runner, TypeScript checks, and the plugin build. Production code has one bundled dependency, Zod, for validating AI output and saved note state. Obsidian provides the UI, Markdown renderer, secret storage, and file operations.
 
-Tests cover a full assessment-to-completion journey, prerequisite locking, fresh-question retries, Markdown round trips, preservation of handwritten changes, conflicting saves, corrupted records, answer shuffling, and API payload/error handling. The sidebar also received a browser smoke test with simulated Obsidian and API responses. A live API request and native Obsidian rendering have not been tested yet.
+Tests cover a full assessment-to-completion journey, prerequisite locking, fresh-question retries, advanced paths with branch selection, resume while choosing a direction, continued graph growth, backward compatibility with existing notes, Markdown round trips, preservation of handwritten changes, conflicting saves, corrupted records, answer shuffling, and API payload/error handling. The sidebar also received a browser smoke test with simulated Obsidian and API responses. A live API request and native Obsidian rendering have not been tested yet.
 
 ## First-version limits
 
